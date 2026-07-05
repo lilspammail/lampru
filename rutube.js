@@ -3,7 +3,7 @@
 
     var PLUGIN_ID = 'rutube_auto_source';
     var COMPONENT_ID = 'rutube_auto_source_component';
-    var VERSION = '0.1.4';
+    var VERSION = '0.1.5';
     var PINNED_PLAYLISTS = [{
         id: '931514',
         title: 'Ван-Пис: плейлист Rutube',
@@ -159,6 +159,28 @@
             data_keys: event && event.data ? Object.keys(event.data) : [],
             object_keys: event && event.object ? Object.keys(event.object) : []
         });
+
+        return {};
+    }
+
+    function movieFromDom() {
+        var title = $('.full-start-new__title, .full-start__title, .full__title').first().text().trim();
+        var year = $('.tag--year div, .full-start-new__head').first().text().match(/\d{4}/);
+
+        if (title) {
+            log('movieFromDom: found title', {
+                title: title,
+                year: year ? year[0] : ''
+            });
+
+            return {
+                title: title,
+                name: title,
+                release_date: year ? year[0] + '-01-01' : ''
+            };
+        }
+
+        warn('movieFromDom: title not found');
 
         return {};
     }
@@ -622,19 +644,36 @@
 
     function loadRutube(movie) {
         var queries = buildQueries(movie);
+        var pinned = pinnedPlaylistsFor(movie);
 
         log('loadRutube', {
             title: movieTitle(movie),
             original: altTitle(movie),
             queries: queries,
-            pinned: pinnedPlaylistsFor(movie).map(function (playlist) {
+            pinned: pinned.map(function (playlist) {
                 return playlist.id;
             }),
             movie_keys: Object.keys(movie || {})
         });
 
         if (!queries.length) {
-            Lampa.Noty.show('Rutube: не удалось получить название из карточки');
+            warn('loadRutube:no-query-use-default-playlist');
+
+            Lampa.Component.add(COMPONENT_ID, RutubeComponent);
+            Lampa.Activity.push({
+                url: '',
+                title: PINNED_PLAYLISTS[0].title,
+                component: COMPONENT_ID,
+                movie: {
+                    title: 'Ван-Пис',
+                    name: 'Ван-Пис',
+                    release_date: '1999-01-01'
+                },
+                source_playlist_id: PINNED_PLAYLISTS[0].id,
+                page: 1
+            });
+
+            return;
         }
 
         Lampa.Component.add(COMPONENT_ID, RutubeComponent);
@@ -657,8 +696,72 @@
             '<path d="M21 18l10 6-10 6V18Z" fill="currentColor"/>' +
             '</svg><span>Rutube</span></div>';
 
+        function bindButton(btn, movieGetter) {
+            btn.on('hover:enter', function () {
+                var movie = movieGetter ? movieGetter() : {};
+
+                if (!movieTitle(movie) && !altTitle(movie)) {
+                    movie = movieFromDom();
+                }
+
+                loadRutube(movie);
+            });
+        }
+
+        function inject(render, movieGetter, reason) {
+            if (!render || !render.length) return false;
+            if (render.find('.view--rutube_auto').length) return true;
+
+            var btn = $(button);
+            bindButton(btn, movieGetter);
+
+            var container = render.find('.buttons--container').first();
+            var torrent = container.find('.view--torrent').first();
+
+            if (container.length) {
+                if (torrent.length) torrent.after(btn);
+                else container.append(btn);
+
+                log('full:button-added', {
+                    reason: reason,
+                    place: 'buttons--container',
+                    buttons_count: container.find('> .full-start__button').not('.hide').length
+                });
+
+                return true;
+            }
+
+            torrent = render.find('.view--torrent').first();
+
+            if (torrent.length) {
+                torrent.after(btn);
+
+                log('full:button-added', {
+                    reason: reason,
+                    place: 'after-view-torrent'
+                });
+
+                return true;
+            }
+
+            var fallback = render.find('.full-start-new__buttons, .full-start__buttons, .full-start').first();
+
+            if (fallback.length) {
+                fallback.append(btn);
+
+                log('full:button-added', {
+                    reason: reason,
+                    place: 'fallback-visible'
+                });
+
+                return true;
+            }
+
+            return false;
+        }
+
         Lampa.Listener.follow('full', function (event) {
-            if (event.type !== 'complite') return;
+            if (event.type !== 'complite' && event.type !== 'create') return;
 
             log('full:event', {
                 type: event.type,
@@ -672,42 +775,18 @@
                 return;
             }
 
-            var btn = $(button);
-            btn.on('hover:enter', function () {
-                loadRutube(movieFromFullEvent(event));
-            });
-
-            var container = render.find('.buttons--container').first();
-            var torrent = container.find('.view--torrent').first();
-
-            if (container.length) {
-                if (torrent.length) torrent.after(btn);
-                else container.append(btn);
-
-                log('full:button-added', {
-                    place: 'buttons--container',
-                    buttons_count: container.find('> .full-start__button').not('.hide').length
-                });
-            }
-            else {
-                torrent = render.find('.view--torrent').first();
-
-                if (torrent.length) {
-                    torrent.after(btn);
-
-                    log('full:button-added', {
-                        place: 'after-view-torrent'
-                    });
-                }
-                else {
-                    render.find('.full-start-new__buttons, .full-start__buttons, .full-start').first().append(btn);
-
-                    log('full:button-added', {
-                        place: 'fallback-visible'
-                    });
-                }
-            }
+            inject(render, function () {
+                return movieFromFullEvent(event);
+            }, 'full-event');
         });
+
+        setInterval(function () {
+            var render = $('.full, .full-start, .full-start-new, body').first();
+
+            inject(render, function () {
+                return movieFromDom();
+            }, 'interval');
+        }, 1500);
     }
 
     function startPlugin() {
