@@ -3,7 +3,8 @@
 
     var PLUGIN_ID = 'rutube_auto_source';
     var COMPONENT_ID = 'rutube_auto_source_component';
-    var VERSION = '0.1.5';
+    var VERSION = '0.1.6';
+    var PROXY_URL = 'https://wordpressdev.karpovpartners-it.ru/rutube/rutube_proxy.php';
     var PINNED_PLAYLISTS = [{
         id: '931514',
         title: 'Ван-Пис: плейлист Rutube',
@@ -326,6 +327,58 @@
         this.network = new Lampa.Reguest();
     }
 
+    Api.prototype.fetch = function (url, onComplete, onError, label) {
+        var self = this;
+        var proxy = PROXY_URL + '?url=' + encodeURIComponent(url);
+
+        log('fetch:proxy-request', {
+            label: label,
+            url: url,
+            proxy: proxy
+        });
+
+        this.network.clear();
+        this.network.timeout(15000);
+        this.network.silent(proxy, function (data) {
+            log('fetch:proxy-response', {
+                label: label,
+                ok: true,
+                has_results: !!(data && data.results)
+            });
+
+            onComplete(data);
+        }, function (proxyError) {
+            warn('fetch:proxy-error', {
+                label: label,
+                url: url,
+                proxy: proxy,
+                status: proxyError && proxyError.status,
+                text: proxyError && (proxyError.responseText || proxyError.message)
+            });
+
+            self.network.clear();
+            self.network.timeout(15000);
+            self.network.native(url, function (data) {
+                log('fetch:native-response', {
+                    label: label,
+                    ok: true,
+                    has_results: !!(data && data.results)
+                });
+
+                onComplete(data);
+            }, function (nativeError) {
+                warn('fetch:native-error', {
+                    label: label,
+                    url: url,
+                    status: nativeError && nativeError.status,
+                    text: nativeError && (nativeError.responseText || nativeError.message)
+                });
+
+                onError();
+            });
+        });
+    };
+
     Api.prototype.search = function (object, onComplete, onError) {
         var movie = object.movie || {};
         var queries = object.queries || buildQueries(movie);
@@ -366,7 +419,7 @@
                 url: url
             });
 
-            self.network.silent(url, function (data) {
+            self.fetch(url, function (data) {
                 var results = (data.results || []).filter(function (item) {
                     return item && item.id && !item.is_deleted && !item.is_hidden;
                 });
@@ -442,7 +495,7 @@
                 else {
                     onError();
                 }
-            });
+            }, 'search');
         }
 
         searchAt(0);
@@ -460,7 +513,7 @@
             movie_title: movieTitle(movie)
         });
 
-        this.network.silent(url, function (data) {
+        this.fetch(url, function (data) {
             var mapped = (data.results || []).filter(function (item) {
                 return item && item.id && !item.is_deleted && !item.is_hidden;
             }).map(function (item) {
@@ -489,7 +542,7 @@
 
             Lampa.Noty.show('Rutube: ошибка загрузки плейлиста ' + object.source_playlist_id);
             onError();
-        });
+        }, 'playlist');
     };
 
     Api.prototype.channel = function (object, onComplete, onError) {
@@ -514,7 +567,7 @@
                 query: query
             });
 
-            self.network.silent(url, function (data) {
+            self.fetch(url, function (data) {
                 maxPage = data.num_pages || maxPage;
                 hasMore = !!data.has_next;
 
@@ -563,7 +616,7 @@
                 else {
                     onError();
                 }
-            });
+            }, 'channel');
         }
 
         loadPage(startPage);
@@ -655,6 +708,20 @@
             }),
             movie_keys: Object.keys(movie || {})
         });
+
+        if (pinned.length) {
+            Lampa.Component.add(COMPONENT_ID, RutubeComponent);
+            Lampa.Activity.push({
+                url: '',
+                title: pinned[0].title,
+                component: COMPONENT_ID,
+                movie: movie,
+                source_playlist_id: pinned[0].id,
+                page: 1
+            });
+
+            return;
+        }
 
         if (!queries.length) {
             warn('loadRutube:no-query-use-default-playlist');
