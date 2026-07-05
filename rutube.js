@@ -3,7 +3,7 @@
 
     var PLUGIN_ID = 'rutube_auto_source';
     var COMPONENT_ID = 'rutube_auto_source_component';
-    var VERSION = '0.1.3';
+    var VERSION = '0.1.4';
     var PINNED_PLAYLISTS = [{
         id: '931514',
         title: 'Ван-Пис: плейлист Rutube',
@@ -667,16 +667,46 @@
             });
 
             var render = event.object.activity.render();
-            if (render.find('.view--rutube_auto').length) return;
+            if (render.find('.view--rutube_auto').length) {
+                log('full:button-exists');
+                return;
+            }
 
             var btn = $(button);
             btn.on('hover:enter', function () {
                 loadRutube(movieFromFullEvent(event));
             });
 
-            var torrent = render.find('.view--torrent');
-            if (torrent.length) torrent.after(btn);
-            else render.find('.full-start__buttons, .full-start').first().append(btn);
+            var container = render.find('.buttons--container').first();
+            var torrent = container.find('.view--torrent').first();
+
+            if (container.length) {
+                if (torrent.length) torrent.after(btn);
+                else container.append(btn);
+
+                log('full:button-added', {
+                    place: 'buttons--container',
+                    buttons_count: container.find('> .full-start__button').not('.hide').length
+                });
+            }
+            else {
+                torrent = render.find('.view--torrent').first();
+
+                if (torrent.length) {
+                    torrent.after(btn);
+
+                    log('full:button-added', {
+                        place: 'after-view-torrent'
+                    });
+                }
+                else {
+                    render.find('.full-start-new__buttons, .full-start__buttons, .full-start').first().append(btn);
+
+                    log('full:button-added', {
+                        place: 'fallback-visible'
+                    });
+                }
+            }
         });
     }
 
